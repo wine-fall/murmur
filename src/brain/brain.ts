@@ -495,24 +495,19 @@ export async function runHarnessTask<T>(
   return captured
 }
 
-export class ClaudeBrain implements Brain, Harness, GuideCapable {
-  private model: string
-  private onUsage: UsageSink | undefined
+// Both online providers use the same radio prompts, fallbacks and terminal tools.
+export abstract class RadioBrain implements Brain, Harness, GuideCapable {
+  readonly model: string
+  protected readonly onUsage: UsageSink | undefined
 
-  // `onUsage` receives one record per Claude call this brain makes (DESIGN §7
-  // row 3); absent, the usage is simply not reported.
   constructor(model: string, onUsage?: UsageSink) {
     this.model = model
     this.onUsage = onUsage
   }
 
-  private tap(category: UsageCategory, model: string): OnUsage {
-    return (usage) => this.onUsage?.({ category, model, ...usage })
-  }
-
-  async runTask<T>(task: Task<T>): Promise<T | null> {
-    return runHarnessTask(query, task, this.tap(task.category, task.model))
-  }
+  abstract runTask<T>(task: Task<T>): Promise<T | null>
+  abstract runGuide(req: GuideRequest): Promise<string>
+  protected abstract generate(category: UsageCategory, persona: string, prompt: string, signal?: AbortSignal): Promise<string>
 
   async nextTalks(ctx: ContextPack, count: number): Promise<TalkBeat[]> {
     const beats = await this.runTask<TalkBeat[]>({
@@ -531,13 +526,6 @@ export class ClaudeBrain implements Brain, Harness, GuideCapable {
 
   async respond(userText: string, ctx: ContextPack): Promise<string> {
     return this.generate('reply', hostSystemPrompt(ctx.persona), buildRespondPrompt(userText, ctx))
-  }
-
-  // The setup/repair capability (spec 03-03): the native Claude Code agent
-  // with built-in tools, the entry-authorization permission policy, and the
-  // multi-turn user-reply loop — a different harness from runTask.
-  async runGuide(req: GuideRequest): Promise<string> {
-    return runGuideSession(query, req, this.tap(req.category, req.model))
   }
 
   // A plain tool-less generation under a neutral system framing — bookkeeping,
@@ -560,7 +548,22 @@ export class ClaudeBrain implements Brain, Harness, GuideCapable {
     return (await this.runTask(fetchTopicsTask(req, this.model))) ?? []
   }
 
-  private generate(category: UsageCategory, persona: string, prompt: string, signal?: AbortSignal): Promise<string> {
+}
+
+export class ClaudeBrain extends RadioBrain {
+  private tap(category: UsageCategory, model: string): OnUsage {
+    return (usage) => this.onUsage?.({ category, model, ...usage })
+  }
+
+  runTask<T>(task: Task<T>): Promise<T | null> {
+    return runHarnessTask(query, task, this.tap(task.category, task.model))
+  }
+
+  runGuide(req: GuideRequest): Promise<string> {
+    return runGuideSession(query, req, this.tap(req.category, req.model))
+  }
+
+  protected generate(category: UsageCategory, persona: string, prompt: string, signal?: AbortSignal): Promise<string> {
     return generateText(query, persona, prompt, this.model, signal, this.tap(category, this.model))
   }
 }

@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+// A deterministic stdio peer. It only answers the subset of the Codex v2
+// protocol used by the radio, and fails if a turn inherits an environment.
+import { createInterface } from 'node:readline'
+const send = (message) => console.log(JSON.stringify(message))
+const notify = (method, params) => send({ method, params })
+let prompt, config, turn = 0
+const finish = (text) => {
+  notify('item/completed', { item: { type: 'agentMessage', text } })
+  notify('turn/completed', { turn: { id: String(turn), status: 'completed' } })
+}
+for await (const line of createInterface({ input: process.stdin })) {
+  const { id, method, params, result } = JSON.parse(line)
+  if (method === 'initialize') send({ id, result: { userAgent: 'murmur/0.172.0' } })
+  if (method === 'config/read') send({ id, result: { config: { mcp_servers: { personal: { enabled: true } } } } })
+  if (method === 'thread/start') {
+    config = params
+    if (params.config.mcp_servers.personal?.enabled !== false) process.exit(4)
+    if (params.environments.length || !params.ephemeral || params.approvalPolicy !== 'never') process.exit(3)
+    send({ id, result: { thread: { id: 'radio', ephemeral: true }, approvalPolicy: 'never', instructionSources: [], model: params.model ?? 'default-test' } })
+  }
+  if (method === 'turn/start') {
+    turn++
+    prompt = params.input[0].text
+    send({ id, result: { turn: { id: String(turn) } } })
+    if (prompt === 'wait') continue
+    notify('rawResponse/completed', { usage: { inputTokens: 5, cachedInputTokens: 2, outputTokens: 3 } })
+    if (config.dynamicTools.length && turn === 1) {
+      send({ id: 'tool-call', method: 'item/tool/call', params: {
+        callId: 'pick-1', tool: config.dynamicTools[0].name, arguments: { count: 7 },
+      } })
+    } else finish('reply ' + turn)
+  }
+  if (id === 'tool-call' && result) finish(result.success ? 'allowed' : 'denied')
+  if (method === 'turn/interrupt') {
+    send({ id, result: {} })
+    notify('turn/completed', { turn: { id: String(turn), status: 'interrupted' } })
+  }
+}

@@ -17,6 +17,7 @@
 import { existsSync } from 'node:fs'
 import { dirname } from 'node:path'
 
+import { dependencyRepairTool } from './codex-repair.ts'
 import { type CanUseTool, tool } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 
@@ -298,6 +299,8 @@ export type SetupLedger = {
 // rather than a string because the conversation may write one mid-flight — the
 // recheck has to read the world again, not the world as it was at boot.
 export type SetupTargets = {
+  readonly brain?: string
+  readonly model?: string
   readonly ytdlp: string
   readonly ffmpeg: string
   readonly bunCmd: string
@@ -488,7 +491,7 @@ export function setupOfferText(targets: SetupTargets, gaps: Gap[], explicit = fa
   const named = gaps.map((gap) => PLAIN_ENGLISH[gap.kind]).join('; ')
   // The name column is padded so the card reads as a checklist table (ref B3).
   const NAME_COL = 6
-  const rows: string[] = [`ok ${'brain'.padEnd(NAME_COL)} - claude is on the air`]
+  const rows: string[] = [`ok ${'brain'.padEnd(NAME_COL)} - ${targets.brain ?? 'claude'} is on the air`]
   const wanted: [GapKind, boolean][] = [
     ['music', targets.wantsMusic],
     ['bun', targets.wantsBun],
@@ -786,6 +789,15 @@ async function runSetupFlow(
         }),
       ]
     : []
+  if (targets.brain === 'codex') {
+    const packages = new Set<'yt-dlp' | 'ffmpeg' | 'bun'>()
+    for (const gap of gaps) {
+      if (gap.kind === 'bun') packages.add('bun')
+      if (gap.kind === 'ytdlp' || (gap.kind === 'music' && gap.reason.includes('yt-dlp:'))) packages.add('yt-dlp')
+      if (gap.kind === 'music' && gap.reason.includes('ffmpeg:')) packages.add('ffmpeg')
+    }
+    if (packages.size > 0) tools.push(dependencyRepairTool([...packages]))
+  }
   // The language rides every conversation that has a store: it is not a voice
   // and not a gap, it is a knob the listener may turn from here.
   if (run.settings !== undefined) tools.push(setLanguageTool(run.settings))
@@ -813,7 +825,7 @@ async function runSetupFlow(
       }),
       current: currentState(targets, run.settings),
     }),
-    model: GUIDE_MODEL,
+    model: targets.model ?? GUIDE_MODEL,
     maxTurns: GUIDE_MAX_TURNS,
     canUseTool: cliPermission(host, quit, () => flow.turnAborted),
     interrupt: quit.seen,
@@ -840,7 +852,9 @@ async function runSetupFlow(
     })
   } catch (err) {
     host.debug?.(`guide session error: ${String(err)}`)
-    host.info('the setup conversation ended unexpectedly; the radio goes on.', 'flow')
+    host.info(targets.brain === 'codex'
+      ? 'Codex setup stopped. Check that Codex CLI 0.172+ is installed, codex login is active, and the model service is reachable.'
+      : 'the setup conversation ended unexpectedly; the radio goes on.', 'flow')
   }
 
   // The conversation is over: an Esc from here on has nothing to cut, and
