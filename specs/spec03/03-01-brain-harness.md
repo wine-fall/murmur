@@ -197,3 +197,27 @@ This mechanism is what 03-01 builds and tests; *which* fields ride in `situation
 - **Resolve-failure fallback:** how many `submit_pick` retries before `next_track` gives up and returns None. Proposal: bounded by `max_turns`.
 - **Deferred together — optional/gray providers (`musicdl` + cliamp auth):** the optional user-installed `musicdl` adapter (downloader → local file, same `MusicProvider` seam) is not built. When it — or any auth-gated source (NetEase, Spotify, …) — is attempted, borrow [`cliamp`](https://github.com/bjarneo/cliamp)'s credential/cookie auth mechanics (auth flow only, not its user-picks interaction model) — see master §5 for the full analysis. Kept as one work item so neither reference is lost.
 - **Settled (recorded so they are not re-asked):** the listener's file is an **addition** to the default policy, never a replacement (2026-10-27, user: the file was always meant to supplement the policy, not to decide it). As a replacement it froze the default on every existing disk — seeded once with the text of its day and never rewritten, so #319's rewrite of rules 3-5 reached no existing listener — and a listener who wanted one line of change had to own seventy. The repeat refusal is armed always, not by a policy sentence: it is the listener's standing rule, and a note in the file steers taste, not a code guard (§2.3). Selection heuristics live in the task instruction — its taste half code-owned, the listener's notes added to it (§2.3) — and **not** a formal SDK skill, which the harness's isolation invariants rule out by construction; a separate `MusicContext` (not an extension of the tool-less `ContextPack`); resolve latency is accepted as a small gap (real look-ahead is spec 04).
+
+### Codex backend (issue #89)
+
+`--brain codex` selects the listener's logged-in Codex CLI. `MURMUR_BRAIN`
+sets the same choice for repeated launches including setup. The flag wins.
+Claude stays the default. An explicit `--model` applies to every Codex call;
+otherwise Codex selects its own default model.
+
+The adapter speaks the CLI app-server protocol over private stdio. Each task
+starts an ephemeral thread in an empty directory with no attached execution
+environment. Only the task's dynamic tools run in murmur. Their schemas and
+handlers are shared with Claude. A successful terminal handler supplies the
+return value. Model prose cannot finish a task. Web search is enabled for
+tasks requesting it. Tool work and model rounds have a finite budget.
+
+The CLI app-server exposes dynamic tool requests and turn interruption to
+the host. The exec-based TypeScript SDK only observes tool events.
+
+A guide keeps one thread for the conversation, routes text and tool activity
+to the host, accepts the listener's next line after each completed turn,
+and distinguishes interrupting a turn from closing the conversation. Murmur checks the guide's permission callback before dispatch and validates
+arguments against the registered schema. Setup offers
+bounded repairs for known packages. Credentials still enter through the
+keyboard channel of murmur's own voice tool.

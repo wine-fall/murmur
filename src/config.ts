@@ -49,8 +49,8 @@ const TtsOverridesSchema = z
   .partial()
 
 export const ConfigSchema = z.object({
-  // Which Brain to construct: 'claude' (real, default) or 'stub' (canned, no network).
-  brain: z.enum(['claude', 'stub']).default('claude'),
+  // Which Brain to construct: Claude (default), Codex, or the offline stub.
+  brain: z.enum(['claude', 'codex', 'stub']).default('claude'),
   // 'hosted' is the real voice (spec 02 §3.6); local MLX voices are dropped.
   // The default is endpoint-derived in parseCli — hosted when one is
   // configured, this stub otherwise.
@@ -60,10 +60,10 @@ export const ConfigSchema = z.object({
   // an endpoint arriving mid-boot (spec 03-03 §7.2), while a stub that merely
   // fell out of "no endpoint configured" does not.
   voiceExplicit: z.boolean().default(false),
-  // The one Claude model id: every call — the host's voice, the pick, the
+  // The selected provider uses one model: every call — the host's voice, the pick, the
   // cadence, the real-world fetch, the profile fold — runs on it (DESIGN §7
   // row 3). One tier, so nothing heard or kept is written a tier down.
-  model: z.string().default('claude-opus-5-5'),
+  model: z.string().optional(),
   personaPath: z.string().default(DEFAULT_PERSONA_PATH),
   // Natural pause between talk segments, seconds (spec 01 §3.4). A by-ear knob
   // that also bounds the talk rate so testing does not drain the subscription.
@@ -178,7 +178,10 @@ export const ConfigSchema = z.object({
   // Home of the three persistent tiers (spec 05 §2.3) — under the one murmur
   // home, relocatable via MURMUR_HOME.
   memoryDir: z.string().default(() => join(dataRoot(), 'memory')),
-})
+}).transform((config) => ({
+  ...config,
+  model: config.model ?? (config.brain === 'codex' ? 'default' : 'claude-opus-5-5'),
+}))
 
 export type Config = z.infer<typeof ConfigSchema>
 
@@ -368,7 +371,7 @@ export function parseCli(argv: string[], env: NodeJS.ProcessEnv = process.env): 
     // written, validated, and then silently ignored because the knob still
     // said 'stub'. An explicit --voice below still wins, both ways.
     ...(endpoint !== '' && { voice: 'hosted' }),
-    ...(values.brain !== undefined && { brain: values.brain }),
+    brain: values.brain ?? env.MURMUR_BRAIN,
     ...(values.voice !== undefined && { voice: values.voice, voiceExplicit: true }),
     ...(values.model !== undefined && { model: values.model }),
     ...(values.persona !== undefined && { personaPath: values.persona }),

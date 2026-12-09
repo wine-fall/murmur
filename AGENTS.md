@@ -4,7 +4,7 @@ Read this first, every session. It is the routing card, not the design.
 
 ## What this is
 
-A companion "radio" — always on the air, Claude as its brain, a
+A companion "radio" — always on the air, Claude Code or Codex as its brain, a
 voice that sounds human, keyboard-driven replies. Vision: `README.md`.
 Master spec: `specs/DESIGN.md`. Do not duplicate either here; go read them.
 
@@ -24,6 +24,7 @@ Master spec: `specs/DESIGN.md`. Do not duplicate either here; go read them.
   cannot see (`files` gaps, a prepack-missed asset, the TUI's first-run
   `bun install`); costs no version number. `MURMUR_HOME=/tmp/...` for a
   first-boot instead of a returning listener.
+- `MURMUR_BRAIN=codex make dev` / `make setup` with the same variable — use a signed-in Codex CLI.
 - `STUB=1 make dev` — full offline: canned brain, silent voice, no music.
 - `TUI=0 make dev` — plain stdout instead of the spec-10 front-end, which is
   the default (without `bun` it falls back to plain on its own).

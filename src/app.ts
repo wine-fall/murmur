@@ -20,7 +20,8 @@ import {
   writeBedPosition,
   ytdlpDownload,
 } from './audio/bed.ts'
-import { ClaudeBrain, formatUsage, StubBrain } from './brain/brain.ts'
+import { CodexBrain } from './brain/codex-brain.ts'
+import { ClaudeBrain, formatUsage, StubBrain, type RadioBrain } from './brain/brain.ts'
 import { LiveCadence, PacingCadence } from './director/cadence.ts'
 import { Compactor } from './memory/compaction.ts'
 import { packageVersion, type Config, ttsFromFile } from './config.ts'
@@ -88,11 +89,11 @@ import { VizFeed } from './audio/viz.ts'
 import { readVoiceConfig, type VoiceConfig, VOICE_CONFIG_FILE } from './voice/voice-config.ts'
 import { StubVoice } from './voice/voice.ts'
 
-// The memory store for a run (spec 05 §3.7): a real (claude) run persists to
+// The memory store for a run (spec 05 §3.7): a real provider run persists to
 // memoryDir; a stub run stays in-process so canned chatter never touches the
 // real memory dir (stub isolation).
 export function buildMemory(config: Config, log: (message: string) => void = () => {}): MemoryStore {
-  if (config.brain === 'claude') return new PersistentMemoryStore({ dir: config.memoryDir, log })
+  if (config.brain !== 'stub') return new PersistentMemoryStore({ dir: config.memoryDir, log })
   return new InProcessMemoryStore()
 }
 
@@ -104,8 +105,9 @@ export function buildMemory(config: Config, log: (message: string) => void = () 
 // read at fetch time). It never blocks: the fold is unawaited.
 // The real brain, on the one model (DESIGN §7 row 3), with every call's
 // usage mirrored into the dev log by category (DESIGN §7 row 3).
-function claudeBrain(config: Config, host: Pick<Host, 'debug'>): ClaudeBrain {
-  return new ClaudeBrain(config.model, (record) => host.debug?.(formatUsage(record)))
+function onlineBrain(config: Config, host: Pick<Host, 'debug'>): RadioBrain {
+  const Provider = config.brain === 'codex' ? CodexBrain : ClaudeBrain
+  return new Provider(config.model, (record) => host.debug?.(formatUsage(record)))
 }
 
 export function buildCompactor(
@@ -282,7 +284,7 @@ export function musicWiringWanted(config: Config, hasBrain: boolean, setupMusicO
 // The listener's taste (spec 14): the store behind sources.json, the digest
 // reader, the auth watch, the refresher, and the adapter wiring — one object
 // the music pipeline, the Director and the /sources conversation share.
-// Built for a real (claude) run only: a stub run never reads sources.json
+// Built for a real provider run only: a stub run never reads sources.json
 // (spec 14 §3.2, the isolation rule of spec 05 §3.7).
 export type TasteWiring = {
   store: SourcesStore
@@ -306,7 +308,7 @@ export type TasteWiring = {
 type DirectorTaste = NonNullable<DirectorDeps['taste']>
 
 export function buildTaste(config: Config, host: Host, ytdlp: YtDlpRunner = ytdlpRunner(config.ytdlpCmd)): TasteWiring | undefined {
-  if (config.brain !== 'claude') return undefined
+  if (config.brain === 'stub') return undefined
   const store = new SourcesStore({ path: config.sourcesPath, tasteDir: config.tasteDir, log: (m) => host.info(m) })
   const reader = new TasteReader({
     dir: config.tasteDir,
@@ -533,14 +535,14 @@ export function buildPacing(config: Config, memory: MemoryStore): PacingWiring |
 // task standalone, no broadcast. Returns whether a profile was written.
 export async function runBootstrapProfileCli(config: Config): Promise<boolean> {
   const host = new CliHost(process.stdin, { devLog: openDevLog(config) })
-  if (config.brain !== 'claude') {
+  if (config.brain === 'stub') {
     host.info('the profile bootstrap needs the real brain: run again without --brain stub.')
     return false
   }
   host.info('reading your Claude Code history to build a first listener profile...')
   const memory = new PersistentMemoryStore({ dir: config.memoryDir, log: (m) => host.info(m) })
   const ok = await runProfileBootstrap({
-    harness: claudeBrain(config, host),
+    harness: onlineBrain(config, host),
     memory,
     host,
     model: config.model,
@@ -569,6 +571,8 @@ export function setupTargets(
       : null
   const shim = commandShimPath()
   return {
+    brain: config.brain,
+    model: config.model,
     ytdlp: config.ytdlpCmd,
     ffmpeg: config.ffmpegCmd,
     bunCmd: config.bunCmd,
@@ -701,7 +705,7 @@ export function musicSetupTargets(config: Config, launch: Launch = THIS_LAUNCH):
 // separate serial conversation, never woven into a first run. No broadcast.
 export async function runSetupCli(config: Config, { musicOnly = false } = {}): Promise<boolean> {
   const host = new CliHost(process.stdin, { devLog: openDevLog(config) })
-  if (config.brain !== 'claude') {
+  if (config.brain === 'stub') {
     host.info('the setup guide needs the real brain: run again without --brain stub.')
     return false
   }
@@ -714,7 +718,7 @@ export async function runSetupCli(config: Config, { musicOnly = false } = {}): P
   try {
     outcome = await runSetup({
       host,
-      guide: claudeBrain(config, host),
+      guide: onlineBrain(config, host),
       targets,
       explicit: true,
       quit,
@@ -788,7 +792,7 @@ export async function runApp(config: Config, maxSegments?: number): Promise<void
   // waits until the report floor exists (below); a stub run has no brain to
   // write the description with and degrades to the notice alone, said now.
   const crashed = collectCrashed(sentinelDir)
-  if (config.brain !== 'claude') {
+  if (config.brain === 'stub') {
     const uncleanExit = uncleanExitNotice(crashed)
     if (uncleanExit !== null) host.info(uncleanExit)
   }
@@ -797,15 +801,15 @@ export async function runApp(config: Config, maxSegments?: number): Promise<void
   // is exactly the crash the next boot has to notice, so only the paths that
   // END the broadcast on purpose put the sentinel down. It is idempotent, so
   // several of them may fire.
-  // A real (claude) run persists memory + homes the persona in the memory dir;
+  // A real provider run persists memory + homes the persona in the memory dir;
   // a stub run stays fully in-process (spec 05 §3.2/§3.7).
-  const persistent = config.brain === 'claude'
+  const persistent = config.brain !== 'stub'
   // The harnessed brain drives music discovery; the stub has no harness, so a
   // stub session is talk-only by construction.
-  const claude = config.brain === 'claude' ? claudeBrain(config, host) : null
-  const brain = claude ?? new StubBrain()
+  const online = config.brain !== 'stub' ? onlineBrain(config, host) : null
+  const brain = online ?? new StubBrain()
   const memory = buildMemory(config, (m) => host.info(m))
-  const compactor = buildCompactor(memory, claude ?? claudeBrain(config, host), (m) => host.info(m))
+  const compactor = buildCompactor(memory, brain, (m) => host.info(m))
 
   // The device decides the real rate (a 44.1 kHz headset ignores the request);
   // the decoder follows it, and the log names the clock the air runs on.
@@ -901,7 +905,7 @@ export async function runApp(config: Config, maxSegments?: number): Promise<void
       language,
       quit,
       // No harness (a stub run) = slice B is never offered.
-      ...(claude !== null && { harness: claude }),
+      ...(online !== null && { harness: online }),
       // No taste (a stub run) = the sources card is never shown.
       ...(sourcesRecall !== undefined && { sourcesRecall }),
     })
@@ -930,11 +934,11 @@ export async function runApp(config: Config, maxSegments?: number): Promise<void
   // so the first beat is on the air while the rest of the boot runs behind it.
   // A stub run has no brain to generate with, which is what keeps STUB=1 silent.
   const stock =
-    claude === null
+    online === null
       ? undefined
       : new StockLines({
           dir: stockDir(),
-          brain: { stockLines: (req) => claude.runTask(stockLinesTask(req, config.model)) },
+          brain: { stockLines: (req) => online.runTask(stockLinesTask(req, config.model)) },
           // The delegate below, reached late: the refresh runs mid-session, so
           // it speaks through whatever provider is live by then.
           voice: { synthesize: (text) => voice.synthesize(text) },
@@ -974,10 +978,10 @@ export async function runApp(config: Config, maxSegments?: number): Promise<void
   }
 
   let setupMusicOk = false
-  if (claude !== null && !quit.requested) {
+  if (online !== null && !quit.requested) {
     const outcome = await runSetup({
       host,
-      guide: claude,
+      guide: online,
       targets,
       quit,
       settings,
@@ -1031,14 +1035,14 @@ export async function runApp(config: Config, maxSegments?: number): Promise<void
   }
 
   const music =
-    musicWiringWanted(config, claude !== null, setupMusicOk) && claude !== null
-      ? buildMusic(config, settings, claude, engine, host, taste)
+    musicWiringWanted(config, online !== null, setupMusicOk) && online !== null
+      ? buildMusic(config, settings, online, engine, host, taste)
       : undefined
   const pacing = buildPacing(config, memory)
   // The agentic reply turn (spec 11): rides the same harness as the pick task,
   // on the main tier — the reply is the soul. A stub run has no harness, so the
   // Director keeps its tool-less respond path there by construction.
-  const steer = claude !== null ? new SteerResponder({ brain: claude, model: config.model }) : undefined
+  const steer = online !== null ? new SteerResponder({ brain: online, model: config.model }) : undefined
 
   // The mid-broadcast /setup recall (spec 10 §3.4, closes issue #97's reopen
   // gap): the same conversation as boot, explicit like `make setup` (no
@@ -1048,9 +1052,9 @@ export async function runApp(config: Config, maxSegments?: number): Promise<void
   let onSetupQuit: () => void = () => {}
   let onVoiceSwap: () => void = () => {}
   const setupRecall =
-    claude !== null
+    online !== null
       ? async (): Promise<void> => {
-          const outcome = await runSetup({ host, guide: claude, targets, quit, explicit: true, settings })
+          const outcome = await runSetup({ host, guide: online, targets, quit, explicit: true, settings })
           const next = voiceAfterSetup(config, targets.voiceConfig())
           if (voiceChanged(resolved, next)) {
             resolved = next
@@ -1106,7 +1110,7 @@ export async function runApp(config: Config, maxSegments?: number): Promise<void
     facts: {
       version: packageVersion(),
       platform: `${process.platform} ${process.arch}`,
-      brain: { actual: claude !== null ? 'claude' : 'stub', requested: config.brain },
+      brain: { actual: config.brain, requested: config.brain },
       voice: { actual: resolved.voice, requested: config.voice },
       frontEnd: { actual: host instanceof IpcHost ? 'tui' : 'plain', requested: config.frontEnd },
     },
@@ -1137,7 +1141,7 @@ export async function runApp(config: Config, maxSegments?: number): Promise<void
       ghReady: () => ghReady(runGh),
       ghCreate: (draft) => createIssueWithGh(draft, runGh),
     },
-    ...(claude !== null && { guide: claude }),
+    ...(online !== null && { guide: online }),
     model: config.model,
   }
   const reportRecall = (kind: 'bug' | 'feature'): ReportSession => startReport(reportDeps, kind)
@@ -1152,7 +1156,7 @@ export async function runApp(config: Config, maxSegments?: number): Promise<void
   // the one stretch where the keyboard is free and the report floor's own
   // "never stop the program" rule has nothing to stop. The listener's answer is
   // read through the same reader the onboarding flows use, so a /quit leaves.
-  if (crashed.length > 0 && claude !== null && !quit.requested) {
+  if (crashed.length > 0 && online !== null && !quit.requested) {
     const found = crashed[crashed.length - 1]!
     // The dead run's own source when it recorded one; this boot's only as the
     // fallback for a sentinel written before that field existed.
@@ -1174,11 +1178,11 @@ export async function runApp(config: Config, maxSegments?: number): Promise<void
   // Real-world material rides the real brain only (spec 13): the stub's
   // fetch returns nothing, so wiring it there would only add log lines.
   const rwt =
-    claude === null
+    online === null
       ? undefined
       : buildRwt(
           config,
-          claude,
+          online,
           () => rwtLanguage(settings.current().language, persona),
           host,
           memory,
@@ -1187,12 +1191,12 @@ export async function runApp(config: Config, maxSegments?: number): Promise<void
   // The programs (spec 15) ride the real brain only: planning is a harness
   // task, and a stub run keeps its canned free talk.
   const programs =
-    claude === null
+    online === null
       ? undefined
       : new ProgramDesk({
           file: new ProgramFile({ path: config.programsPath }),
           memory,
-          harness: claude,
+          harness: online,
           model: config.model,
           persona: () => withLanguage(persona, settings.current().language),
           language: () => rwtLanguage(settings.current().language, persona),
@@ -1303,7 +1307,7 @@ export async function runApp(config: Config, maxSegments?: number): Promise<void
   // smoke at a scratch feed; without one a stub run stays fully offline. The
   // logged line keeps the whole hint — the bubble may have to cut a long url.
   const noticesUrl = process.env.MURMUR_NOTICES_URL
-  if (claude !== null || noticesUrl !== undefined) {
+  if (online !== null || noticesUrl !== undefined) {
     host.onDismiss?.((id) => dismissNotice(id))
     void runNotices({
       current: packageVersion(),

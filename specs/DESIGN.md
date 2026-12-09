@@ -39,7 +39,7 @@ murmur's design is captured as **one master spec + several sub-specs**.
 
 ## 1. What this is (Vision)
 
-A **local-first companion radio** — "a radio that broadcasts for an audience of one," with Claude as its brain.
+A **local-first companion radio** — "a radio that broadcasts for an audience of one," with the listener's chosen agent as its brain.
 
 > **Product framing**: murmur is an **open-source (MIT) product** distributed to users. "Audience of one" is the *experience* — each user runs their own private radio — **not** a personal one-off; the earlier "personal use" framing is retired. murmur **ships no model** (§3.7): the listener brings their own brain session and voice endpoint, so each model's license is theirs, not something murmur redistributes.
 
@@ -100,9 +100,7 @@ Each item records the **why**, to avoid re-litigating later.
 - *Rationale*: local-first + open-source is the product's identity. Model **licensing** is not murmur's to carry (§3.7): murmur redistributes no model, so a model's terms bind the listener who reaches it, not murmur's source. (This retires both the old "personal use unlocks non-commercial models" shortcut and the two-phase deferral that replaced it.)
 
 ### 3.2 Brain & authentication
-- Brain = **Claude Opus**, via `claude-agent-sdk`, **reusing the local Claude Code subscription OAuth credentials** — **no API key needed**.
-- *Rationale*: this auth chain is already verified in the `~/.personal/ai-investment` project — with no `ANTHROPIC_API_KEY` in the environment, the SDK falls back to the local `claude /login` subscription credentials and bills the subscription directly. For headless contexts, `claude setup-token` can mint a one-year token.
-- **Phase note (§3.7)**: subscription-OAuth is the **current local-experimentation** substitute. A distributed build swaps to a paid API / user-provided key (or another provider); the brain stays behind the same `Brain` seam, so the swap is an adapter/config change, not a rewrite.
+- **Brain provider**: Claude Code is the default. Codex CLI is selectable at startup. Both reuse the listener's local agent login and implement the same Brain, Harness, and GuideCapable contracts. The Codex transport and permission surface are specified in [spec 03-01](spec03/03-01-brain-harness.md#codex-backend-issue-89).
 - **The brain is a *harnessed agent*, not a one-shot LLM call.** murmur treats the brain as a complete, tool- and skill-using agent that murmur *shapes with its own harness* — it may call murmur-owned tools/skills and take real actions (search music, analyze a file the user hands it, update memory), and the user can steer its behavior by talking to it. Two invariants bound this:
   - **Isolation ≠ crippling.** The brain is fully isolated from the *user's local Claude Code environment* (no inherited `CLAUDE.md`, skills, MCP servers, hooks — see spec 01 §3.2), but it is given **murmur's own** tools/skills. Isolation sandboxes the *environment*; it does not forbid tool use.
   - **Bounded surface + off the live loop.** "Complete" means complete *within the tool/permission surface murmur's harness defines* — never an unrestricted shell on the user's machine. Any heavy, multi-step agentic task runs as a **background job off the live radio loop** (the stream never goes silent while the agent works); its results feed Memory/persona.
