@@ -49,7 +49,7 @@ hand: CI fails if this section points at an issue that is already closed.
 - **#269** (bug, eng) The session-mark invitation test uses a controlled clock; consecutive CI stability verification remains.
 - **#272** (bug, eng) A NetEase resolve costs 15-55 s — yt-dlp walks its quality levels one request at a time.
 - **#273** (bug, eng) Brain cadence never beats its own 8 s deadline, so every boundary falls back silently.
-- **#89** (eng) Second brain backend: Codex SDK — recorded direction, not scheduled.
+- **#89** (eng) Codex backend: verify a model-backed broadcast and setup with the listener's Codex login.
 - **#44** (eng) Cold-start talk repeats the same cozy imagery — absorbed by spec 13; closes on #202's first box.
 - **#79** (by-ear) The art-direction session for the TUI and the pet — spec 10 §6.1.
 - **#80** (by-ear) First-run onboarding in a real terminal — spec 06 criterion 12.

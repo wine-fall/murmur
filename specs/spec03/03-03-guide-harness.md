@@ -97,12 +97,11 @@
 
 ## 7. Slice — conversational onboarding (decided + built 2026-07-31)
 
-> Decision record (grilling session, 2026-07-31): **the app assumes the user
-> has Claude Code** — the brain SDK is the one dependency taken as given — so
-> every fixable gap is fixed by *talking to murmur*, not by shell
-> instructions. The radio always launches; missing pieces degrade the
-> session, never block it. A second brain backend (Codex SDK) is explicitly
-> out of scope here — tracked as its own issue.
+> The app assumes a signed-in brain provider. Missing dependencies degrade the
+> session and the guide offers to repair them. The default Claude guide uses
+> its native tools. The [Codex guide](03-01-brain-harness.md#codex-backend-issue-89)
+> uses murmur's typed tools for settings, voice and package-manager repairs.
+> It can walk the listener through other host changes.
 
 ### 7.1 What changes
 

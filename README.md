@@ -36,13 +36,19 @@ murmur is always on the air. It picks a topic and talks, plays a song, comes bac
 You need:
 
 - **Node.js 22.16+ or 24+**
-- **Claude Code**, logged in with your subscription — the brain is your own Claude session, so there is no API key to manage.
+- **Claude Code or Codex CLI**, logged in on the machine running murmur. Claude is the default. To use Codex, run `codex login` and start murmur with `murmur --brain codex`. The Codex backend uses the app-server v2 dynamic-tool protocol (requires CLI 0.172 or newer).
 - A **free [fish.audio](https://fish.audio) API key** for the voice. You don't need it up front: the first run walks you through signing up and pasting it in.
 
 ```bash
 npm install -g murmur-radio
 murmur
 ```
+
+For a Codex setup session, run `murmur --brain codex --setup`. To use Codex
+for every launch, including `make setup` and `make dev` from a checkout, set
+`export MURMUR_BRAIN=codex`. Codex selects its default model unless you pass
+`--model MODEL`. The cloud machine needs access to the model service used
+by its Codex login.
 
 The first run is a short conversation. It asks a few questions to shape your host, then offers to set up whatever is missing — the voice key, `ffmpeg` + `yt-dlp` for music, `bun` for the full-screen UI, and, if your Node comes from nvm, fnm, asdf or mise, a small `~/.local/bin/murmur` shim so the command doesn't vanish when a project switches Node. Say no and it plays anyway, just with less: talk-only without the music tools, lines on screen instead of spoken without a voice. `murmur --setup` reopens that conversation any time.
 
@@ -57,7 +63,7 @@ The first run is a short conversation. It asks a few questions to shape your hos
 
 A Node.js (TypeScript) engine runs the program and mixes the audio; a front-end draws the screen and reads your keyboard. While one segment plays, the next is already being prepared, so there is no dead air. A song ducks under the host's voice instead of stopping.
 
-murmur ships no model. Three things come off the network: the **brain** is your Claude session (via [`@anthropic-ai/claude-agent-sdk`](https://github.com/anthropics/claude-agent-sdk-typescript)), the **voice** is [fish-speech](https://github.com/fishaudio/fish-speech) over fish.audio's hosted API, and the **music** streams in through `yt-dlp`. Everything murmur owns — the program logic, memory, persona and audio mixing — runs on your machine.
+murmur ships no model. Three things come off the network: the **brain** is your signed-in Claude Code or Codex session, the **voice** is [fish-speech](https://github.com/fishaudio/fish-speech) over fish.audio's hosted API, and the **music** streams in through `yt-dlp`. Everything murmur owns — the program logic, memory, persona and audio mixing — runs on your machine.
 
 The components and the reasons behind them: [`docs/architecture.md`](docs/architecture.md). The full design: [`specs/DESIGN.md`](specs/DESIGN.md).
 
@@ -108,7 +114,7 @@ murmur's own code is **MIT** — see [`LICENSE`](LICENSE).
 
 **Third-party services.** murmur ships no model weights; it calls services that carry their own terms, and complying with them is yours:
 
-- **Brain** — your own Claude session, under your own Anthropic subscription.
+- **Brain** — your own Claude Code or Codex session, under the terms of the provider you select.
 - **Voice** — fish.audio, the endpoint the first run sets up, serves [fish-speech](https://github.com/fishaudio/fish-speech), whose model carries the [Fish Audio Research License](https://github.com/fishaudio/fish-speech/blob/main/LICENSE) (research and non-commercial use free; commercial use by separate license). Whoever operates the endpoint you point at may add service terms of their own — read both; murmur is not a party to either.
 - **Music** — retrieval runs through `yt-dlp` on your machine, against whatever source you point it at.
 
