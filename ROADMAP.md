@@ -9,7 +9,7 @@ Where a line names issues, the evidence and close condition live there._
 _P1_ changes what murmur **is** · _P2_ is reliability and quality ·
 _P3_ is distribution and not rotting.
 
-_Last updated: 2026-09-06 (line 5 retitled: taste, not transport — spec 14)._
+_Last updated 2026-12-14. Line 5 adds a possible experiment in learning to rank songs._
 
 **This round has two goals at once, and they do not conflict:** murmur should
 be good enough that its own author leaves it on, *and* runnable by someone who
@@ -128,6 +128,46 @@ arguments); a mounted NetEase account's liked artist appears in the digest
 and a NetEase search result plays; a logged-out cookie produces the one
 on-screen line while the radio keeps playing from YouTube; Spotify and Soda
 mount and read on the user's own accounts; the invitations table passes.
+
+### A possible music ranker for an audience of one
+
+Could a small model trained for murmur choose a song the listener prefers
+*right now*? Someone who likes guitar music might ask for a quiet track after
+work and want a break from an artist they heard twice today. The first
+experiment would score the candidates murmur already found against the taste
+digest, the latest request, the program topic and recent plays. This keeps
+the experiment feasible with one listener. Catalogue search supplies the
+candidates, and `submit_pick` still enforces repeat and discovery rules and
+checks that the chosen track plays.
+
+1. **Build a comparison set.** Save a listening context, its candidate list
+   and which of two candidates fits that moment better. Use invented listener
+   profiles and model-labelled
+   choices to bootstrap training. Include close calls, such as two quiet
+   tracks that differ in familiarity. Reserve independently listener-judged
+   sessions for evaluation before tuning. Keep all pairs from a session
+   together and track synthetic labels separately.
+2. **Start with a CPU baseline.** Fit a small pairwise ranker using features
+   such as artist affinity, time since last play and similarity to the
+   request. Give it and the current prompt-based picker the same context and
+   candidates. Have the listener compare their top choices blind, in random
+   order, with a tie option. Report wins, losses and ties alongside artist
+   repetition, playable picks and time to a playable track.
+3. **Learn from use, with separate opt-in.** Keep the candidates considered, the
+   track aired and its feedback locally. A save, replay request or explicit
+   dislike carries more weight than completion or an early skip. A request
+   for quieter music describes that moment. Unplayed candidates have no
+   observed outcome. Let the listener clear the training history and keep
+   personal records out of the repository.
+
+Try a ranker on air only if it wins the held-out listener comparison with
+enough evidence to distinguish a preference from chance, stays within the
+prefetch budget and preserves the playback checks. Until then, it can score
+silently alongside the current picker. Keep the current picker available
+as a fallback during an on-air trial. If the ranker earns its place, try updating
+a listener's preference weights from subsequent feedback. A planner that
+chooses when to talk or play music would be a separate experiment with its
+own evaluation.
 
 ---
 
